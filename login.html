@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Locator test sign-in</title>
+<meta name="robots" content="noindex">
+<style>body{font:16px sans-serif;margin:2em}form{display:grid;gap:.6em;max-width:22em}#error{color:#b00}</style>
+</head><body><main id="app"></main>
+<script>
+// Isolated test page for Hermes private sign-in (card t_dab01bbd). Nothing is
+// sent anywhere: the password never leaves this page. Signup stores only a
+// SHA-256 hash in this origin's localStorage; login compares against it.
+const dir = location.pathname.replace(/[^/]*$/, '');
+const view = (location.pathname.match(/([a-z]+)\.html$/) || [, 'signup'])[1];
+const go = name => { location.href = dir + name + '.html'; };
+const app = document.getElementById('app');
+const sha = async s => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))))
+  .map(b => b.toString(16).padStart(2, '0')).join('');
+if (view === 'signup') {
+  app.innerHTML = `<h1>Create account</h1><form id="signup">
+    <label>Email <input name="email" type="email" autocomplete="username"></label>
+    <label>Password <input name="password" type="password" autocomplete="new-password"></label>
+    <label>Confirm password <input name="confirm_password" type="password" autocomplete="new-password"></label>
+    <button type="submit">Create account</button></form><p id="error"></p>`;
+  document.getElementById('signup').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target;
+    if (!f.email.value || f.password.value.length < 8 || f.password.value !== f.confirm_password.value) {
+      document.getElementById('error').textContent = 'Check the form'; return;
+    }
+    localStorage.setItem('locator-test-user', f.email.value);
+    localStorage.setItem('locator-test-hash', await sha(f.password.value));
+    f.reset();
+    go('login');
+  });
+} else if (view === 'login') {
+  // Two buttons whose accessible names overlap: "Back to login" and "Login".
+  app.innerHTML = `<h1>Sign in</h1><form id="sign-in">
+    <label>Email <input name="email" type="email" autocomplete="username"></label>
+    <label>Password <input name="password" type="password" autocomplete="current-password"></label>
+    <button type="button" id="back">Back to login</button>
+    <button type="submit" id="login">Login</button></form>`;
+  document.getElementById('back').addEventListener('click', () => { go('back'); });
+  document.getElementById('sign-in').addEventListener('submit', async e => {
+    e.preventDefault();
+    const f = e.target;
+    const ok = f.email.value === localStorage.getItem('locator-test-user') &&
+      (await sha(f.password.value)) === localStorage.getItem('locator-test-hash');
+    f.reset();
+    if (ok) { sessionStorage.setItem('locator-test-session', f.email.value || localStorage.getItem('locator-test-user')); go('account'); }
+    else { const p = document.createElement('p'); p.id = 'error'; p.textContent = 'Wrong email or password'; app.append(p); }
+  });
+} else if (view === 'account') {
+  const who = sessionStorage.getItem('locator-test-session');
+  app.innerHTML = who ? `<h1 id="signed-in">Signed in</h1><p>Account: <span id="who"></span></p>`
+    : `<h1 id="signed-out">Not signed in</h1>`;
+  if (who) document.getElementById('who').textContent = who;
+} else {
+  app.innerHTML = `<h1 id="went-back">Back to login page (wrong button)</h1>`;
+}
+</script></body></html>
